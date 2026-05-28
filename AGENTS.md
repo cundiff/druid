@@ -88,3 +88,51 @@ Run `npm run autofix` from the `web-console/` directory to fix formatting issues
 - When updating Markdown tables in `docs/`, preserve the existing table formatting.
 - Use backquotes for any code references. e.g., `serverPriorityToReplicas`, `ioConfig`.
 - Run `npm run spellcheck` from the `website/` directory to verify doc updates and update the `.spelling` file if needed.
+
+## Cursor Cloud specific instructions
+
+### Network restrictions
+
+The Cloud Agent VM blocks outbound HTTPS to most Maven repositories except Maven Central
+(`repo.maven.apache.org`). The following repos referenced in the root `pom.xml` are unreachable:
+
+- `repository.mulesoft.org` (hosts `org.hyperic:sigar`)
+- `packages.confluent.io` (hosts Confluent/Kafka Schema Registry client)
+- `repository.apache.org/snapshots`
+
+A `~/.m2/settings.xml` mirrors these to Maven Central so builds don't hang, and a stub
+`org.hyperic:sigar:1.6.5.132` JAR is installed into the local Maven repo (the real library
+is only used for deprecated `SysMonitor` metrics). Modules that depend on Confluent
+(`extensions-core/protobuf-extensions`, `extensions-core/avro-extensions`) must be excluded
+from full builds:
+
+```
+mvn install -Pskip-static-checks -Dweb.console.skip=true -T1C -DskipTests \
+  -pl '!extensions-core/protobuf-extensions,!extensions-core/avro-extensions,!benchmarks,!quidem-ut,!embedded-tests'
+```
+
+### Running the Druid quickstart from source
+
+After a successful build, runtime JARs are copied to `examples/lib/` via:
+
+```
+cd services && mvn dependency:copy-dependencies -DoutputDirectory=/workspace/examples/lib -DincludeScope=runtime -q
+cp target/druid-services-*.jar /workspace/examples/lib/
+```
+
+Start the nano-quickstart cluster (ZK + 5 Druid services) from the `examples/` directory:
+
+```
+cd /workspace/examples
+bin/run-zk conf &
+bin/run-druid coordinator-overlord conf/druid/single-server/nano-quickstart "-Ddruid.extensions.loadList=[]" &
+bin/run-druid broker conf/druid/single-server/nano-quickstart "-Ddruid.extensions.loadList=[]" &
+bin/run-druid router conf/druid/single-server/nano-quickstart "-Ddruid.extensions.loadList=[]" &
+bin/run-druid historical conf/druid/single-server/nano-quickstart "-Ddruid.extensions.loadList=[]" &
+bin/run-druid middleManager conf/druid/single-server/nano-quickstart "-Ddruid.extensions.loadList=[]" &
+```
+
+Services: Coordinator `:8081`, Broker `:8082`, Historical `:8083`, Router/Console `:8888`, MiddleManager `:8091`.
+
+Pass `-Ddruid.extensions.loadList=[]` to skip extension loading (avoids missing extension JARs).
+To load extensions, populate `examples/extensions/<ext-name>/` directories first.
